@@ -14,8 +14,14 @@
   --color-dark-border: rgba(201, 168, 76, 0.12);
   --color-text-secondary: #8a7e6a;
   --color-text-dim: #5a5244;
-  --font-sans: var(--font-noto-sans-sc), "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-serif: var(--font-noto-serif-sc), "STSong", "SimSun", serif;
+  /* 字体：全部走系统字体栈，构建期与运行期都不请求 Google Fonts。
+     中文界面下 PingFang SC / 微软雅黑 / 思源系 已覆盖绝大多数设备；
+     标题用宋体系（Songti SC / 思源宋体 / SimSun）保持古风气质。 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC",
+    "Microsoft YaHei", "Hiragino Sans GB", "Source Han Sans SC", "Noto Sans CJK SC",
+    "Segoe UI", sans-serif;
+  --font-serif: "Songti SC", "STSong", "Source Han Serif SC", "Noto Serif CJK SC",
+    "SimSun", "Times New Roman", serif;
 }
 
 * { box-sizing: border-box; }
