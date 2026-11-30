@@ -48,13 +48,16 @@ export function calculateTrueSolarTime(
 /**
  * 获取时辰索引（0-11）
  * 子时(23-1)=0, 丑时(1-3)=1, 寅时(3-5)=2, ...
+ * @param hour 小时 0-23
+ * @param minute 分钟 0-59，用于精确判断时辰边界
  */
-export function getShichenIndex(hour: number): number {
+export function getShichenIndex(hour: number, minute = 0): number {
+  // 以分钟为单位整体后移 1 小时，使 23:00 落在当日 00:00 的位置
   // 23:00-00:59 → 子时(0)
   // 01:00-02:59 → 丑时(1)
   // ...
-  const adjustedHour = (hour + 1) % 24;
-  return Math.floor(adjustedHour / 2);
+  const minutesOfDay = (hour * 60 + minute + 60) % 1440;
+  return Math.floor(minutesOfDay / 120);
 }
 
 /** 时辰名称 */
