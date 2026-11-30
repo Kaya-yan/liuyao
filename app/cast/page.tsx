@@ -12,10 +12,21 @@ import { generateHexagram } from '@/lib/engine/hexagram-generator';
 import { generateInterpretation } from '@/lib/engine/interpretation';
 import { hashString } from '@/lib/utils/cn';
 import { playCoinSound, playBellSound, hapticLight } from '@/lib/utils/sound';
+import CoinToss, { CoinFaces } from '@/components/CoinToss';
+import {
+  getMotionCapability,
+  requestMotionPermission,
+  useShakeToCast,
+  MotionPermission,
+  ShakePeak,
+} from '@/lib/utils/shake';
 
 type CastStatus = 'selecting' | 'preparing' | 'casting' | 'done';
 
 const LINE_NAMES = ['初爻', '二爻', '三爻', '四爻', '五爻', '上爻'];
+
+/** 太极图累计旋转多少弧度生成一爻（120°） */
+const TRIGGER_ANGLE = 2.09;
 
 function getYaoTypeName(value: YaoValue): string {
   switch (value) {
@@ -38,7 +49,11 @@ export default function CastPage() {
   const [status, setStatus] = useState<CastStatus>('selecting');
   const [currentLine, setCurrentLine] = useState(0);
   const [lines, setLines] = useState<YaoValue[]>([]);
-  const [coinResults, setCoinResults] = useState<[number, number, number] | null>(null);
+  const [coinResults, setCoinResults] = useState<CoinFaces | null>(null);
+  const [tossCount, setTossCount] = useState(0);
+  // 能力在首次渲染时判定一次：桌面/无传感器 = unsupported，Android = auto，iOS = prompt
+  const [motionCapability] = useState(getMotionCapability);
+  const [motionGrant, setMotionGrant] = useState<MotionPermission>('unknown');
   const [isAnimating, setIsAnimating] = useState(false);
   const isAnimatingRef = useRef(false);
   const [showResult, setShowResult] = useState(false);
@@ -54,7 +69,6 @@ export default function CastPage() {
   const velocityRef = useRef(0);
   const lastTimeRef = useRef(0);
   const accumulatedRotationRef = useRef(0);
-  const particlesRef = useRef<{ x: number; y: number; vx: number; vy: number; r: number; o: number }[]>([]);
 
   // Detect mobile synchronously to avoid stale state timing issue
   const isMobileRef = useRef(typeof window !== 'undefined' && (window.innerWidth < 768 || 'ontouchstart' in window));
@@ -73,7 +87,7 @@ export default function CastPage() {
     };
   }, []);
 
-  // 太极图Canvas
+  // 太极图 Canvas —— 按设备像素比渲染，避免高分屏被放大后发糊
   useEffect(() => {
     if (method !== 'taiji' || status !== 'casting') return;
     const canvas = canvasRef.current;
@@ -81,86 +95,173 @@ export default function CastPage() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    let size = 0;
+
     const resize = () => {
-      const size = Math.max(200, Math.min(window.innerWidth - 32, 400));
-      canvas.width = size;
-      canvas.height = size;
+      const cssSize = Math.max(220, Math.min(window.innerWidth - 48, 360));
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      size = cssSize;
+      canvas.width = Math.round(cssSize * dpr);
+      canvas.height = Math.round(cssSize * dpr);
+      canvas.style.width = `${cssSize}px`;
+      canvas.style.height = `${cssSize}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
+    window.addEventListener('resize', resize);
 
-    particlesRef.current = Array.from({ length: 40 }, () => ({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      vx: (Math.random() - 0.5) * 0.5,
-      vy: (Math.random() - 0.5) * 0.5,
-      r: Math.random() * 2 + 1,
-      o: Math.random() * 0.3 + 0.1,
-    }));
+    // 先天八卦：乾兑离震巽坎艮坤，数组为自初爻到上爻的阴阳（1=阳）
+    const TRIGRAM_PATTERNS = [
+      [1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0],
+      [0, 1, 1], [0, 1, 0], [0, 0, 1], [0, 0, 0],
+    ];
 
-    const drawTaiji = (rotation: number) => {
-      const w = canvas.width;
-      const h = canvas.height;
-      const cx = w / 2;
-      const cy = h / 2;
-      const r = Math.min(cx, cy) * 0.55;
-      ctx.clearRect(0, 0, w, h);
-
-      const t = Date.now() / 1000;
-      for (const p of particlesRef.current) {
-        p.x += p.vx;
-        p.y += p.vy;
-        if (p.x < 0) p.x = w;
-        if (p.x > w) p.x = 0;
-        if (p.y < 0) p.y = h;
-        if (p.y > h) p.y = 0;
-        const opacity = p.o + Math.sin(t + p.x * 0.01) * 0.1;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(212, 168, 67, ${Math.max(0.05, opacity)})`;
-        ctx.fill();
-      }
-
+    const drawRoundBar = (x: number, y: number, w: number, h: number) => {
+      const r = h / 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, r + 15, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(212, 168, 67, 0.2)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(x + r, y + h);
+      ctx.arc(x + r, y + r, r, Math.PI / 2, -Math.PI / 2);
+      ctx.closePath();
+      ctx.fill();
+    };
 
-      const baguaSymbols = ['☰', '☱', '☲', '☳', '☴', '☵', '☶', '☷'];
-      ctx.font = '14px serif';
-      ctx.fillStyle = 'rgba(212, 168, 67, 0.4)';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (let i = 0; i < 8; i++) {
-        const angle = (i * Math.PI * 2) / 8 + rotation * 0.3;
-        ctx.fillText(baguaSymbols[i], cx + Math.cos(angle) * (r + 25), cy + Math.sin(angle) * (r + 25));
-      }
+    const drawTaiji = (rotation: number, progress: number, active: boolean) => {
+      const cx = size / 2;
+      const cy = size / 2;
+      const R = size * 0.295;
+      ctx.clearRect(0, 0, size, size);
+
+      // 外光晕
+      const halo = ctx.createRadialGradient(cx, cy, R * 0.85, cx, cy, R * 1.8);
+      halo.addColorStop(0, 'rgba(201, 168, 76, 0.10)');
+      halo.addColorStop(1, 'rgba(201, 168, 76, 0)');
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = halo;
+      ctx.fill();
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(rotation);
-      ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2); ctx.fillStyle = '#f5f0e8'; ctx.fill();
-      ctx.beginPath(); ctx.arc(0, 0, r, Math.PI / 2, -Math.PI / 2); ctx.fillStyle = '#1a1a2e'; ctx.fill();
-      ctx.beginPath(); ctx.arc(0, -r / 2, r / 2, Math.PI / 2, -Math.PI / 2); ctx.fillStyle = '#1a1a2e'; ctx.fill();
-      ctx.beginPath(); ctx.arc(0, r / 2, r / 2, -Math.PI / 2, Math.PI / 2); ctx.fillStyle = '#f5f0e8'; ctx.fill();
-      ctx.beginPath(); ctx.arc(0, -r / 2, r / 6, 0, Math.PI * 2); ctx.fillStyle = '#1a1a2e'; ctx.fill();
-      ctx.beginPath(); ctx.arc(0, r / 2, r / 6, 0, Math.PI * 2); ctx.fillStyle = '#f5f0e8'; ctx.fill();
+
+      const yang = ctx.createRadialGradient(0, 0, R * 0.1, 0, 0, R);
+      yang.addColorStop(0, '#f8f0dd');
+      yang.addColorStop(1, '#dccbaa');
+      const yin = ctx.createRadialGradient(0, 0, R * 0.1, 0, 0, R);
+      yin.addColorStop(0, '#232334');
+      yin.addColorStop(1, '#0b0b14');
+
+      // 右半为阳
+      ctx.beginPath();
+      ctx.arc(0, 0, R, -Math.PI / 2, Math.PI / 2);
+      ctx.closePath();
+      ctx.fillStyle = yang;
+      ctx.fill();
+
+      // 左半为阴
+      ctx.beginPath();
+      ctx.arc(0, 0, R, Math.PI / 2, -Math.PI / 2);
+      ctx.closePath();
+      ctx.fillStyle = yin;
+      ctx.fill();
+
+      // 阴鱼头（上）与阳鱼头（下）构成 S 曲线
+      ctx.beginPath();
+      ctx.arc(0, -R / 2, R / 2, 0, Math.PI * 2);
+      ctx.fillStyle = yin;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, R / 2, R / 2, 0, Math.PI * 2);
+      ctx.fillStyle = yang;
+      ctx.fill();
+
+      // 阴阳眼：必须落在异色鱼头上，同色等于没画
+      ctx.beginPath();
+      ctx.arc(0, -R / 2, R * 0.1, 0, Math.PI * 2);
+      ctx.fillStyle = '#f4ead2';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, R / 2, R * 0.1, 0, Math.PI * 2);
+      ctx.fillStyle = '#0d0d16';
+      ctx.fill();
+
+      // 金描边
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.strokeStyle = active ? 'rgba(232, 212, 139, 0.95)' : 'rgba(201, 168, 76, 0.8)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
       ctx.restore();
+
+      // 八卦：矢量三爻，随旋转做轻微视差
+      const barW = R * 0.2;
+      const barH = Math.max(1.6, R * 0.028);
+      const barGap = R * 0.06;
+      const rTri = R * 1.28;
+      ctx.fillStyle = 'rgba(201, 168, 76, 0.42)';
+      for (let i = 0; i < 8; i++) {
+        const angle = -Math.PI / 2 + (i * Math.PI * 2) / 8 + rotation * 0.12;
+        ctx.save();
+        ctx.translate(cx + Math.cos(angle) * rTri, cy + Math.sin(angle) * rTri);
+        ctx.rotate(angle + Math.PI / 2);
+        const pattern = TRIGRAM_PATTERNS[i];
+        for (let b = 0; b < 3; b++) {
+          const y = (1 - b) * barGap;
+          if (pattern[b] === 1) {
+            drawRoundBar(-barW / 2, y - barH / 2, barW, barH);
+          } else {
+            const seg = barW * 0.42;
+            drawRoundBar(-barW / 2, y - barH / 2, seg, barH);
+            drawRoundBar(barW / 2 - seg, y - barH / 2, seg, barH);
+          }
+        }
+        ctx.restore();
+      }
+
+      // 120° 进度弧：转满即生一爻
+      const rp = R * 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rp, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(201, 168, 76, 0.08)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      if (progress > 0.001) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, rp, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 / 3) * progress);
+        ctx.strokeStyle = 'rgba(201, 168, 76, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+      }
     };
 
     let animId: number;
     const animate = () => {
       if (!isDraggingRef.current) {
         rotationRef.current += velocityRef.current;
-        velocityRef.current *= 0.98;
-        if (Math.abs(velocityRef.current) < 0.001) velocityRef.current = 0;
+        velocityRef.current *= 0.985;
+        if (Math.abs(velocityRef.current) < 0.0006) velocityRef.current = 0;
       }
-      drawTaiji(rotationRef.current);
+      const progress = Math.min(1, accumulatedRotationRef.current / TRIGGER_ANGLE);
+      drawTaiji(rotationRef.current, progress, isDraggingRef.current);
       animId = requestAnimationFrame(animate);
     };
     animate();
-    return () => cancelAnimationFrame(animId);
+
+    return () => {
+      cancelAnimationFrame(animId);
+      window.removeEventListener('resize', resize);
+    };
   }, [method, status]);
+
 
   // Use refs for store values to avoid stale closures
   const storeRef = useRef(store);
@@ -209,7 +310,30 @@ export default function CastPage() {
     }
   }, []);
 
-  const generateOneLine = useCallback(() => {
+  // 一爻落定：推进爻位、播声、必要时收束成卦
+  const commitLine = useCallback((lineValue: { value: YaoValue; coins: [number, number, number] }) => {
+    linesRef.current = [...linesRef.current, lineValue.value];
+    setLines([...linesRef.current]);
+    setCurrentLine(linesRef.current.length);
+    setLastLineInfo({
+      name: LINE_NAMES[linesRef.current.length - 1],
+      type: getYaoTypeName(lineValue.value),
+      isChanging: isChangingYao(lineValue.value),
+    });
+    isAnimatingRef.current = false;
+    setIsAnimating(false);
+    playCoinSound();
+
+    if (linesRef.current.length === 6) {
+      playBellSound();
+      const finishTimer = setTimeout(() => finishCasting(linesRef.current), 1200);
+      pendingTimers.current.push(finishTimer);
+    }
+  }, [finishCasting]);
+
+  const pendingCoinRef = useRef<{ value: YaoValue; coins: [number, number, number] } | null>(null);
+
+  const generateOneLine = useCallback((motion: ShakePeak | null = null) => {
     const lineIndex = linesRef.current.length;
     if (lineIndex >= 6 || isAnimatingRef.current) return;
 
@@ -224,32 +348,63 @@ export default function CastPage() {
     entropy.timestampMs = Date.now() + lineIndex;
     entropy.touchAngle = rotationRef.current;
     entropy.touchDuration = accumulatedRotationRef.current;
+    if (motion) {
+      // 摇动的加速度峰值参与种子：摇得越猛，输入熵越不同
+      entropy.motionX = motion.x;
+      entropy.motionY = motion.y;
+      entropy.motionZ = motion.z;
+    }
 
     const seed = generateSeed(entropy);
     const lineValue = castCoins(seed, lineIndex);
 
-    const timer = setTimeout(() => {
-      linesRef.current = [...linesRef.current, lineValue.value];
-      setLines([...linesRef.current]);
+    if (method === 'coin') {
+      // 先掷出铜钱，落定回调里才提交这一爻
+      pendingCoinRef.current = lineValue;
       setCoinResults(lineValue.coins);
-      setCurrentLine(linesRef.current.length);
-      setLastLineInfo({
-        name: LINE_NAMES[linesRef.current.length - 1],
-        type: getYaoTypeName(lineValue.value),
-        isChanging: isChangingYao(lineValue.value),
-      });
-      isAnimatingRef.current = false;
-      setIsAnimating(false);
-      playCoinSound();
+      setTossCount((count) => count + 1);
+    } else {
+      // 太极图模式没有铜钱舞台，短暂停顿后直接落爻
+      const timer = setTimeout(() => commitLine(lineValue), 400);
+      pendingTimers.current.push(timer);
+    }
+  }, [commitLine, method]);
 
-      if (linesRef.current.length === 6) {
-        playBellSound();
-        const finishTimer = setTimeout(() => finishCasting(linesRef.current), 1200);
-        pendingTimers.current.push(finishTimer);
-      }
-    }, 600);
-    pendingTimers.current.push(timer);
-  }, [finishCasting]);
+  const handleCoinSettled = useCallback(() => {
+    const lineValue = pendingCoinRef.current;
+    if (!lineValue) return;
+    pendingCoinRef.current = null;
+    commitLine(lineValue);
+  }, [commitLine]);
+
+  const handleShakeTrigger = useCallback((peak: ShakePeak) => {
+    hapticLight();
+    generateOneLine(peak);
+  }, [generateOneLine]);
+
+  // 能力 → 状态推导：无需授权或已授权即开启摇一摇
+  const shakeEnabled = motionCapability === 'auto' || motionGrant === 'granted';
+  const motionPermission: MotionPermission =
+    motionCapability === 'unsupported'
+      ? 'unsupported'
+      : motionGrant !== 'unknown'
+        ? motionGrant
+        : motionCapability === 'auto'
+          ? 'granted'
+          : 'unknown';
+
+  const { progress: shakeProgress, shaking } = useShakeToCast({
+    enabled: shakeEnabled && status === 'casting' && method === 'coin',
+    paused: isAnimating,
+    onTrigger: handleShakeTrigger,
+  });
+
+  const handleEnableShake = useCallback(async () => {
+    const state = await requestMotionPermission();
+    setMotionGrant(state);
+    if (state === 'granted') hapticLight();
+  }, []);
+
 
   const handleTaijiPointerDown = useCallback((e: React.PointerEvent) => {
     isDraggingRef.current = true;
@@ -280,7 +435,7 @@ export default function CastPage() {
     if (dt > 0) velocityRef.current = delta / dt * 16;
     lastTimeRef.current = now;
 
-    if (accumulatedRotationRef.current >= 2.09 && linesRef.current.length < 6 && !isAnimatingRef.current) {
+    if (accumulatedRotationRef.current >= TRIGGER_ANGLE && linesRef.current.length < 6 && !isAnimatingRef.current) {
       accumulatedRotationRef.current = 0;
       generateOneLine();
     }
@@ -289,11 +444,6 @@ export default function CastPage() {
   const handleTaijiPointerUp = useCallback(() => {
     isDraggingRef.current = false;
   }, []);
-
-  const handleCoinShake = useCallback(() => {
-    if (linesRef.current.length >= 6 || isAnimatingRef.current) return;
-    generateOneLine();
-  }, [generateOneLine]);
 
   const renderLine = (value: YaoValue | undefined, index: number, isActive: boolean) => {
     const isYang = value === 7 || value === 9;
@@ -437,34 +587,57 @@ export default function CastPage() {
 
           {/* 铜钱模式 */}
           {method === 'coin' && currentLine < 6 && (
-            <div className="space-y-4">
-              {coinResults && (
-                <div className="flex justify-center gap-4 mb-4 animate-fade-in">
-                  {coinResults.map((coin, i) => (
+            <div className="space-y-3">
+              <CoinToss
+                faces={coinResults}
+                tossId={tossCount}
+                shaking={shaking}
+                energy={shakeProgress}
+                onSettled={handleCoinSettled}
+              />
+
+              {shakeEnabled && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#807060]">
+                      {isAnimating ? '铜钱落地…' : '摇动手机，蓄满即掷'}
+                    </span>
+                    <span className="text-gold/70 tabular-nums">{Math.round(shakeProgress * 100)}%</span>
+                  </div>
+                  <div className="h-1 rounded-full bg-[#1a1a2e] overflow-hidden">
                     <div
-                      key={i}
-                      className={`w-16 h-16 rounded-full flex items-center justify-center text-lg font-serif border-2 transition-all ${
-                        isAnimating
-                          ? 'animate-coin-flip border-gold/50 bg-[#1a1a2e]'
-                          : coin === 3
-                          ? 'border-gold bg-gradient-to-br from-gold-light to-gold-dark text-[#0a0a14]'
-                          : 'border-[#4a4a5e] bg-[#1a1a2e] text-[#706850]'
-                      }`}
-                    >
-                      {isAnimating ? '?' : coin === 3 ? '字' : '花'}
-                    </div>
-                  ))}
+                      className="h-full rounded-full bg-gradient-to-r from-gold-dark via-gold to-gold-light transition-[width] duration-100"
+                      style={{ width: `${Math.round(shakeProgress * 100)}%` }}
+                    />
+                  </div>
                 </div>
               )}
 
+              {!shakeEnabled && motionPermission === 'unknown' && (
+                <button
+                  onClick={handleEnableShake}
+                  className="btn-ghost w-full py-3 text-sm min-h-[44px]"
+                >
+                  开启手机摇一摇
+                </button>
+              )}
+
+              {motionPermission === 'denied' && (
+                <p className="text-xs text-[#807060]">
+                  未获得运动传感器权限，可直接点击下方按钮起卦
+                </p>
+              )}
+
               <button
-                onClick={() => { hapticLight(); handleCoinShake(); }}
+                onClick={() => { hapticLight(); generateOneLine(); }}
                 disabled={isAnimating}
-                className="btn-primary w-full py-4 text-lg disabled:opacity-50 min-h-[44px]"
+                className={`${shakeEnabled ? 'btn-ghost py-3 text-sm' : 'btn-primary py-4 text-lg'} w-full disabled:opacity-50 min-h-[44px]`}
               >
-                {isAnimating ? '摇卦中...' : '摇一摇'}
+                {isAnimating ? '摇卦中...' : shakeEnabled ? '点一下也行' : '摇一摇'}
               </button>
-              <p className="text-xs text-[#807060]">点击按钮，心中默念你的问题</p>
+              <p className="text-xs text-[#807060]">
+                {shakeEnabled ? '摇动时默念所问之事，心诚则灵' : '点击按钮，心中默念你的问题'}
+              </p>
             </div>
           )}
 
