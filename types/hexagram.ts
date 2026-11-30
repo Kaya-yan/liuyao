@@ -18,7 +18,10 @@ export interface TrigramData {
   wuxing: WuxingElement;
   direction: string;
   nature: string;
-  // 纳甲地支分配（从下到上三爻）
+  // 纳甲天干（按卦固定，与宫无关）
+  tiangan_outer: string;
+  tiangan_inner: string;
+  // 纳甲地支分配，一律从初爻到上爻排列（index 0 为最下一爻）
   najia_outer: [string, string, string]; // 外卦（上卦）
   najia_inner: [string, string, string]; // 内卦（下卦）
 }
@@ -35,7 +38,6 @@ export interface Palace {
   name: string;
   master: TrigramName;
   wuxing: WuxingElement;
-  tianganPair: [string, string]; // [外卦天干, 内卦天干]
   hexagrams: PalaceHexagram[];
 }
 

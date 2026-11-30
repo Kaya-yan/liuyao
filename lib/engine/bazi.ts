@@ -104,20 +104,17 @@ function getMonthPillar(yearTiangan: string, year: number, month: number, day: n
   // 寅月=0, 卯月=1, ..., 子月=10, 丑月=11
   const jieqiMonth = dizhiMonthIndex;
 
-  // 子月（大雪~小寒期间）跨年，月干需按上一年年干推算
-  const isZiyue = dizhiMonthIndex === 10;
-  let yearTianganForMonth = yearTiangan;
-  if (isZiyue) {
-    const prevYearTianganIndex = (TIANGAN.indexOf(yearTiangan) - 1 + 10) % 10;
-    yearTianganForMonth = TIANGAN[prevYearTianganIndex];
-  }
+  // 注意：子月不需要额外回退年干。
+  // 12 月大雪后的子月属于当前干支年的第十一个月（尚未到立春），年干不用动；
+  // 1 月小寒前的子月，getYearPillar 已经按立春把公历年归到上一年，
+  // 拿到的年干正是该子月所属之年。此前多做一次回退，这两处都会错一位。
 
   // 月支：寅月=地支第2位(index=2)
   const dizhiIndex = (jieqiMonth + 2) % 12;
 
   // 月干由年干推算（五虎遁月法）
   // 甲己→丙寅起, 乙庚→戊寅起, 丙辛→庚寅起, 丁壬→壬寅起, 戊癸→甲寅起
-  const yearTgIndex = TIANGAN.indexOf(yearTianganForMonth);
+  const yearTgIndex = TIANGAN.indexOf(yearTiangan);
   const monthTgBases = [2, 4, 6, 8, 0]; // 甲己→丙(2), 乙庚→戊(4), ...
   const monthTgBase = monthTgBases[yearTgIndex % 5];
   const tianganIndex = (monthTgBase + jieqiMonth) % 10;
@@ -131,10 +128,17 @@ function getMonthPillar(yearTiangan: string, year: number, month: number, day: n
 /**
  * 日柱
  * 基于儒略日数计算干支序数
+ *
+ * 偏移量 49 由公认锚点反解得到（四个锚点结果完全一致）：
+ *   1900-01-01 甲戌、1900-01-31 甲辰、1949-10-01 甲子、2000-01-01 戊午
+ * 序数 0 为甲子。注意 49 与旧值 9 相差 40，是 10 的整数倍，
+ * 因此日干不受影响（六神、时柱正确），只有日支偏 4 位（连带空亡出错）。
  */
+const DAY_GANZHI_OFFSET = 49;
+
 function getDayPillar(date: Date): BaziPillar {
   const jdn = toJulianDayNumber(date);
-  const ganzhiIndex = ((jdn + 9) % 60 + 60) % 60;
+  const ganzhiIndex = ((jdn + DAY_GANZHI_OFFSET) % 60 + 60) % 60;
   return {
     tiangan: TIANGAN[ganzhiIndex % 10],
     dizhi: DIZHI[ganzhiIndex % 12],

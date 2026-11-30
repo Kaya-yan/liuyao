@@ -52,6 +52,8 @@ types/                  类型定义
 - 修改本地存储、分享或历史记录时，同步检查 `lib/utils/history.ts` 与 `lib/utils/share-image.ts`
 - 手机摇一摇依赖 `DeviceMotion`：监听只放在 `app/cast/page.tsx`，封装在 `lib/utils/shake.ts`；iOS 必须由用户手势触发授权，权限被拒或不支持时必须回退到按钮入口，不能阻断起卦
 - 传感器数据只作为触发方式与熵值来源，不参与解读生成，确定性约束不变
+- 纳甲数组一律「从初爻到上爻」排列（`najia_inner[0]` 即初爻），天干按卦固定写在 `trigrams.ts`，不得按「宫」推导——上下卦可跨宫，天干跟卦走
+- 改动 `lib/hexagram/trigrams.ts`、`lib/engine/bazi.ts` 后，用「乾为天、坎为水、天风姤」等标准卦和「1900-01-01 甲戌、1949-10-01 甲子」等日柱锚点做一次对照自查
 - 没有明确需求时，不做与当前任务无关的重构
 
 ## 维护原则

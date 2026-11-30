@@ -46,7 +46,6 @@ export const palaces: Palace[] = [
     name: '乾宫',
     master: '乾',
     wuxing: '金',
-    tianganPair: ['甲', '壬'],
     hexagrams: [
       makeHexagram(1, '乾为天', '本宫'),
       makeHexagram(44, '天风姤', '一世'),
@@ -63,7 +62,6 @@ export const palaces: Palace[] = [
     name: '坎宫',
     master: '坎',
     wuxing: '水',
-    tianganPair: ['戊', '戊'],
     hexagrams: [
       makeHexagram(29, '坎为水', '本宫'),
       makeHexagram(60, '水泽节', '一世'),
@@ -80,7 +78,6 @@ export const palaces: Palace[] = [
     name: '艮宫',
     master: '艮',
     wuxing: '土',
-    tianganPair: ['丙', '丙'],
     hexagrams: [
       makeHexagram(52, '艮为山', '本宫'),
       makeHexagram(22, '山火贲', '一世'),
@@ -97,7 +94,6 @@ export const palaces: Palace[] = [
     name: '震宫',
     master: '震',
     wuxing: '木',
-    tianganPair: ['庚', '庚'],
     hexagrams: [
       makeHexagram(51, '震为雷', '本宫'),
       makeHexagram(16, '雷地豫', '一世'),
@@ -114,7 +110,6 @@ export const palaces: Palace[] = [
     name: '巽宫',
     master: '巽',
     wuxing: '木',
-    tianganPair: ['辛', '辛'],
     hexagrams: [
       makeHexagram(57, '巽为风', '本宫'),
       makeHexagram(9, '风天小畜', '一世'),
@@ -131,7 +126,6 @@ export const palaces: Palace[] = [
     name: '离宫',
     master: '离',
     wuxing: '火',
-    tianganPair: ['己', '己'],
     hexagrams: [
       makeHexagram(30, '离为火', '本宫'),
       makeHexagram(56, '火山旅', '一世'),
@@ -148,7 +142,6 @@ export const palaces: Palace[] = [
     name: '坤宫',
     master: '坤',
     wuxing: '土',
-    tianganPair: ['乙', '癸'],
     hexagrams: [
       makeHexagram(2, '坤为地', '本宫'),
       makeHexagram(24, '地雷复', '一世'),
@@ -165,7 +158,6 @@ export const palaces: Palace[] = [
     name: '兑宫',
     master: '兑',
     wuxing: '金',
-    tianganPair: ['丁', '丁'],
     hexagrams: [
       makeHexagram(58, '兑为泽', '本宫'),
       makeHexagram(47, '泽水困', '一世'),
